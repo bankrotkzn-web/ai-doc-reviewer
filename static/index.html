@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ИИ-рецензент документов и ТЗ — Панель управления</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">AI</div>
+      <div>
+        <h1>ИИ-рецензент документов и ТЗ</h1>
+        <p class="subtitle">Веб-панель · FastAPI · SQLite · Строгий JSON (t=0.2) · Ручная проверка и аудит</p>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button class="nav-btn active" data-screen="showcaseScreen">1. Витрина документов</button>
+      <button class="nav-btn" data-screen="detailScreen">2. Карточка записи</button>
+      <button class="nav-btn" data-screen="auditScreen">
+        3. Аудит и ручная проверка <span id="navReviewBadge" class="pill-badge hidden">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ЭКРАН 1: ВИТРИНА -->
+    <section id="showcaseScreen" class="screen active">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Добавить документ / ТЗ на рецензию</h2>
+          <div class="btn-group">
+            <button id="runTestsBtn" class="btn secondary">Прогнать 10 тестов (tests_data)</button>
+            <a href="/api/export/json" class="btn outline">Экспорт JSON</a>
+            <a href="/api/export/csv" class="btn outline">Экспорт CSV</a>
+          </div>
+        </div>
+        <form id="createDocForm" class="doc-form">
+          <div class="form-row">
+            <div class="field grow">
+              <label for="docTitle">Название документа / ТЗ *</label>
+              <input id="docTitle" type="text" placeholder="Например: Договор поставки оборудования №15" required />
+            </div>
+            <div class="field">
+              <label for="docType">Тип документа</label>
+              <select id="docType">
+                <option value="contract">Договор (contract)</option>
+                <option value="tech_spec" selected>Техническое задание (tech_spec)</option>
+                <option value="brief">Бриф / КП (brief)</option>
+                <option value="policy">Регламент (policy)</option>
+                <option value="other">Другое (other)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="docText">Текст документа или ТЗ *</label>
+            <textarea id="docText" rows="4" placeholder="Вставьте текст договора, ТЗ или брифа (без реальных персональных данных)..." required></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary" data-mode="create_and_review">Создать и проверить ИИ</button>
+            <button type="button" id="createOnlyBtn" class="btn secondary">Только сохранить (без ИИ)</button>
+            <span id="formStatus" class="status-text"></span>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Витрина документов</h2>
+          <div class="filters">
+            <select id="filterReview">
+              <option value="">Все статусы проверки</option>
+              <option value="true">Только «Требует проверки»</option>
+              <option value="false">Без ручной проверки</option>
+            </select>
+            <select id="filterRisk">
+              <option value="">Любой уровень риска</option>
+              <option value="high">Высокий риск (high)</option>
+              <option value="medium">Средний риск (medium)</option>
+              <option value="low">Низкий риск (low)</option>
+              <option value="unknown">Не определён (unknown)</option>
+            </select>
+            <input id="filterSearch" type="text" placeholder="Поиск по названию или тексту..." />
+            <button id="refreshListBtn" class="btn outline">Обновить</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Документ</th>
+                <th>Тип</th>
+                <th>Риск / Балл</th>
+                <th>Статус контроля</th>
+                <th>Замечаний</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody id="docsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 2: КАРТОЧКА ЗАПИСИ -->
+    <section id="detailScreen" class="screen">
+      <div id="detailEmpty" class="card empty-state">
+        <h3>Документ не выбран</h3>
+        <p>Выберите любой документ в «Витрине» или в разделе «Требует проверки», чтобы открыть детальную карточку, результаты ИИ и сырой ввод/вывод.</p>
+        <button class="btn primary" id="goBackToListBtn">Перейти к витрине</button>
+      </div>
+
+      <div id="detailContent" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <button class="btn outline small" id="backBtn">← Назад к витрине</button>
+              <h2 id="detailTitle" style="margin-top:10px;"></h2>
+              <p id="detailMeta" class="muted"></p>
+            </div>
+            <div class="btn-group">
+              <button id="rerunReviewBtn" class="btn primary">Запустить ИИ-ревью</button>
+              <button id="simulateBrokenBtn" class="btn danger-outline">Тест битого JSON (needs_review)</button>
+            </div>
+          </div>
+
+          <div id="manualReviewBanner" class="alert-banner hidden">
+            <div>
+              <strong>⚠ Требует ручной проверки (needs_review = true)</strong>
+              <p id="manualReviewReason"></p>
+            </div>
+            <button id="resolveReviewBtn" class="btn primary small">Подтвердить проверку вручную</button>
+          </div>
+
+          <div class="detail-metrics" id="detailMetrics"></div>
+          <div id="detailSummaryBox" class="summary-box"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Выявленные риски и замечания</h3>
+            <div id="issuesList"></div>
+          </div>
+          <div class="card">
+            <h3>Ключевые условия, пробелы и рекомендации</h3>
+            <div id="clausesBox"></div>
+            <h4 class="subhead">Отсутствующие разделы</h4>
+            <ul id="missingList" class="bullet-list"></ul>
+            <h4 class="subhead">Рекомендации перед подписанием</h4>
+            <ul id="recsList" class="bullet-list"></ul>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Сырой ввод (исходный текст документа)</h3>
+            <pre id="rawInputPre" class="code-box"></pre>
+          </div>
+          <div class="card">
+            <h3>Сырой вывод LLM и валидированный JSON</h3>
+            <div class="small-tabs">
+              <button class="small-tab active" data-rawtab="validated">Валидированный JSON</button>
+              <button class="small-tab" data-rawtab="raw_llm">Сырой ответ LLM</button>
+            </div>
+            <pre id="rawOutputPre" class="code-box"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 3: АУДИТ, ОШИБКИ И РУЧНАЯ ПРОВЕРКА -->
+    <section id="auditScreen" class="screen">
+      <div class="card">
+        <div class="card-header">
+          <h2>Раздел «Требует ручной проверки» (needs_review = true)</h2>
+          <button id="refreshAuditBtn" class="btn outline">Обновить данные</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Документ</th>
+                <th>Риск</th>
+                <th>Причина направления на проверку</th>
+                <th>Действие</th>
+              </tr>
+            </thead>
+            <tbody id="reviewQueueBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Журнал запусков и ошибок (audit_runs)</h2>
+          <div class="filters">
+            <select id="auditStatusFilter">
+              <option value="">Все статусы</option>
+              <option value="SUCCESS">SUCCESS</option>
+              <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
+              <option value="VALIDATION_ERROR">VALIDATION_ERROR</option>
+              <option value="LLM_ERROR">LLM_ERROR</option>
+            </select>
+            <select id="auditActionFilter">
+              <option value="">Все действия</option>
+              <option value="create_document">create_document</option>
+              <option value="ai_review">ai_review</option>
+              <option value="manual_review_resolved">manual_review_resolved</option>
+              <option value="export_json">export_json</option>
+              <option value="export_csv">export_csv</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Время (UTC)</th>
+                <th>Действие (action)</th>
+                <th>Doc ID</th>
+                <th>Статус</th>
+                <th>Длительность</th>
+                <th>Ошибка / Детали</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="auditModal" class="modal hidden">
+    <div class="modal-card">
+      <button id="closeAuditModal" class="modal-close">&times;</button>
+      <h3 id="auditModalTitle">Запись аудита</h3>
+      <h4 class="subhead">Input</h4>
+      <pre id="auditModalInput" class="code-box"></pre>
+      <h4 class="subhead">Output</h4>
+      <pre id="auditModalOutput" class="code-box"></pre>
+      <h4 class="subhead">Error</h4>
+      <pre id="auditModalError" class="code-box"></pre>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
